@@ -1,3 +1,5 @@
+import { formatCalendarDate } from './calendarDate';
+
 /** Escape text for HTML email bodies (user-supplied fields). */
 function esc(s) {
   if (s == null) return '';
@@ -12,16 +14,12 @@ function formatPickup(pickupDate, pickupTime) {
   if (!pickupDate && !pickupTime) return '—';
   let dateStr = '';
   if (pickupDate) {
-    try {
-      dateStr = new Date(pickupDate).toLocaleDateString('en-GB', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
-    } catch {
-      dateStr = esc(pickupDate);
-    }
+    dateStr = esc(formatCalendarDate(pickupDate, {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }));
   }
   const timeStr = pickupTime ? esc(pickupTime) : '';
   return [dateStr, timeStr].filter(Boolean).join(' · ') || '—';

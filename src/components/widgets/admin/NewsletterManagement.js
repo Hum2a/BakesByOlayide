@@ -5,6 +5,7 @@ import '../../styles/NewsletterManagement.css';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { apiUrl } from '../../../config/environment';
+import { staffAuthorizationHeader } from '../../../utils/staffApiAuth';
 import {
   readEmailApiBody,
   formatEmailSendHttpFailure,
@@ -145,7 +146,7 @@ const NewsletterManagement = () => {
     try {
       const response = await fetch(apiUrl('/api/send-marketing-email'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await staffAuthorizationHeader()) },
         body: JSON.stringify({ 
           subject: emailSubject, 
           html: emailBody,

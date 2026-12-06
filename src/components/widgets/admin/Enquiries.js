@@ -19,6 +19,7 @@ import {
 } from 'react-icons/fa';
 import '../../styles/Enquiries.css';
 import { apiUrl } from '../../../config/environment';
+import { staffAuthorizationHeader } from '../../../utils/staffApiAuth';
 import {
   readEmailApiBody,
   formatEmailSendHttpFailure,
@@ -155,7 +156,7 @@ const Enquiries = () => {
 
       const response = await fetch(apiUrl('/api/send-enquiry-reply'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await staffAuthorizationHeader()) },
         body: JSON.stringify({
           to: enquiry.email,
           subject: `Re: Your Enquiry to Bakes by Olayide`,

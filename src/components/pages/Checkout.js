@@ -3,6 +3,7 @@ import { useCart } from '../../context/CartContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { auth, db } from '../../firebase/firebase';
 import { doc, setDoc, collection, getDocs, query, where, Timestamp, getDoc } from 'firebase/firestore';
+import { calendarDateInputValue, formatCalendarDate } from '../../utils/calendarDate';
 import '../styles/Checkout.css';
 import Header from '../common/Header';
 import Footer from '../common/Footer';
@@ -662,15 +663,7 @@ const Checkout = () => {
       const userId = user ? user.uid : null;
       const userEmail = user ? user.email : null;
 
-      let formattedPickupDate = pickupDate;
-      if (pickupDate) {
-        try {
-          const dateObj = new Date(pickupDate);
-          formattedPickupDate = dateObj.toISOString().slice(0, 10);
-        } catch (e) {
-          /* keep as-is */
-        }
-      }
+      const formattedPickupDate = calendarDateInputValue(pickupDate);
 
       const customerInfo = buildCustomerPayload();
       if (
@@ -767,6 +760,7 @@ const Checkout = () => {
         customerSubject: `We received your order request — ${orderId}`,
         customerHtml,
         clientSource: 'checkout',
+        orderId,
       });
 
       setSubmitPhase('ready');
@@ -785,34 +779,10 @@ const Checkout = () => {
           if (!mailRes.ok) {
             const errText = await mailRes.text();
             console.error('Order enquiry email failed:', errText);
-            try {
-              await setDoc(
-                doc(db, 'orders', orderId),
-                { enquiryEmailStatus: 'failed', enquiryEmailFailedAt: Timestamp.now() },
-                { merge: true }
-              );
-            } catch (e) {
-              console.error('Could not record email failure on order:', e);
-            }
-            return;
-          }
-          try {
-            await setDoc(
-              doc(db, 'orders', orderId),
-              { enquiryEmailStatus: 'sent', enquiryEmailSentAt: Timestamp.now() },
-              { merge: true }
-            );
-          } catch (e) {
-            console.error('Could not record email success on order:', e);
           }
         })
         .catch((err) => {
           console.error('Order enquiry email request failed:', err);
-          setDoc(
-            doc(db, 'orders', orderId),
-            { enquiryEmailStatus: 'failed', enquiryEmailFailedAt: Timestamp.now() },
-            { merge: true }
-          ).catch(() => {});
         });
 
       await new Promise((r) => setTimeout(r, 400));
@@ -920,7 +890,7 @@ const Checkout = () => {
           {(pickupDate || pickupTime) && (
             <div className="checkout-pickup-info" style={{ margin: '1.5rem 0', padding: '1rem', background: '#fffbe6', borderRadius: 8, fontSize: '1.1rem', color: '#333' }}>
               <b>Pickup Details:</b><br />
-              {pickupDate && <span>Date: {new Date(pickupDate).toLocaleDateString()}</span>}
+              {pickupDate && <span>Date: {formatCalendarDate(pickupDate)}</span>}
               {pickupDate && pickupTime && <span> &nbsp;|&nbsp; </span>}
               {pickupTime && <span>Time: {pickupTime}</span>}
             </div>

@@ -21,6 +21,7 @@ import InvoiceModal from './InvoiceModal';
 import MessageModal from '../../modals/MessageModal';
 import '../../styles/OrderManagement.css';
 import { apiUrl } from '../../../config/environment';
+import { staffAuthorizationHeader } from '../../../utils/staffApiAuth';
 import {
   readEmailApiBody,
   formatEmailSendHttpFailure,
@@ -526,33 +527,16 @@ const OrderManagement = () => {
       const q = query(ordersRef, orderBy('createdAt', 'desc'));
       const querySnapshot = await getDocs(q);
 
-      const ordersData = await Promise.all(
-        querySnapshot.docs.map(async (doc) => {
-          const orderData = { id: doc.id, ...doc.data() };
-
-          if (orderData.userId) {
-            try {
-              const userDoc = await getDoc(firestoreDoc(db, 'users', orderData.userId));
-              if (userDoc.exists()) {
-                const userData = userDoc.data();
-                orderData.customerName = userData.displayName;
-                orderData.customerEmail = userData.email;
-              }
-            } catch (error) {
-              console.error('Error fetching user data:', error);
-              orderData.customerName = 'Unknown Customer';
-              orderData.customerEmail = 'N/A';
-            }
-          }
-
-          orderData.customerName =
-            orderData.customerName || orderData.guestInfo?.name || orderData.guestInfo?.displayName;
-          orderData.customerEmail =
-            orderData.customerEmail || orderData.guestInfo?.email;
-
-          return orderData;
-        })
-      );
+      const ordersData = querySnapshot.docs.map((orderDoc) => {
+        const orderData = { id: orderDoc.id, ...orderDoc.data() };
+        const guest = orderData.guestInfo || {};
+        const guestName = [guest.firstName, guest.lastName].filter(Boolean).join(' ');
+        orderData.customerName =
+          orderData.customerName || guest.name || guest.displayName || guestName || 'Unknown Customer';
+        orderData.customerEmail =
+          orderData.customerEmail || guest.email || orderData.userEmail || 'N/A';
+        return orderData;
+      });
 
       setOrders(ordersData);
       setLoading(false);
@@ -827,6 +811,7 @@ const OrderManagement = () => {
       });
       const response = await fetch(apiUrl('/api/send-order-confirmation'), {
         method: 'POST',
+        headers: await staffAuthorizationHeader(),
         body: formData
       });
       const data = await readEmailApiBody(response);

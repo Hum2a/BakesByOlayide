@@ -1,157 +1,170 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db } from '../firebase/firebase';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { db, auth } from '../firebase/firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth } from '../firebase/firebase';
+import { cartLineId } from '../utils/cartLine';
 
 const CartContext = createContext();
+const CART_OWNER_KEY = 'cart-owner';
 
 export const useCart = () => {
   return useContext(CartContext);
 };
 
-// Helper function to get initial cart state from localStorage (for non-authenticated users)
-const getInitialCartState = () => {
+function readLocalCart() {
   try {
     const savedCart = localStorage.getItem('cart');
-    if (savedCart) {
-      const parsedCart = JSON.parse(savedCart);
-      return {
-        items: parsedCart,
-        totalItems: parsedCart.reduce((total, item) => total + item.quantity, 0),
-        totalPrice: parsedCart.reduce((total, item) => total + (item.price * item.quantity), 0)
-      };
-    }
+    if (!savedCart) return [];
+    const parsedCart = JSON.parse(savedCart);
+    return Array.isArray(parsedCart) ? parsedCart : [];
   } catch (error) {
     console.error('Error loading cart from localStorage:', error);
+    return [];
   }
-  return { items: [], totalItems: 0, totalPrice: 0 };
-};
+}
+
+function lineQuantity(item) {
+  const qty = Math.round(Number(item?.quantity));
+  return Number.isFinite(qty) && qty > 0 ? qty : 1;
+}
+
+function mergeLines(primary, extra, mode) {
+  const merged = primary.map((item) => ({ ...item }));
+  extra.forEach((item) => {
+    const id = item.id;
+    const index = merged.findIndex((existing) => existing.id === id);
+    if (index < 0) {
+      merged.push({ ...item });
+      return;
+    }
+    const nextQty =
+      mode === 'sum'
+        ? lineQuantity(merged[index]) + lineQuantity(item)
+        : Math.max(lineQuantity(merged[index]), lineQuantity(item));
+    merged[index] = { ...merged[index], quantity: nextQty };
+  });
+  return merged;
+}
 
 export const CartProvider = ({ children }) => {
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => readLocalCart());
   const [totalItems, setTotalItems] = useState(0);
   const [totalPrice, setTotalPrice] = useState(0);
   const [loading, setLoading] = useState(true);
+  const cartRef = useRef(cart);
+  const hydratedRef = useRef(false);
+  const lastSavedRef = useRef('');
 
-  // Function to save cart to both localStorage and Firebase
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
   const saveCart = async (cartItems, userId) => {
     try {
-      // Always save to localStorage
       localStorage.setItem('cart', JSON.stringify(cartItems));
-
-      // Only attempt Firebase save if user is authenticated
       if (userId) {
+        localStorage.setItem(CART_OWNER_KEY, userId);
         try {
-          const cartRef = doc(db, 'userCarts', userId);
-          await setDoc(cartRef, { items: cartItems }, { merge: true });
+          await setDoc(doc(db, 'userCarts', userId), { items: cartItems }, { merge: true });
         } catch (error) {
-          // If Firebase save fails, just log it - localStorage is our backup
           console.log('Firebase cart sync failed, using localStorage only:', error.message);
         }
+      } else {
+        localStorage.setItem(CART_OWNER_KEY, 'guest');
       }
     } catch (error) {
       console.error('Error saving cart:', error);
     }
   };
 
-  // Load cart data when auth state changes
   useEffect(() => {
+    let cancelled = false;
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
       try {
-        setLoading(true);
+        const localCart = readLocalCart();
+        const owner = localStorage.getItem(CART_OWNER_KEY);
+        const current = cartRef.current || [];
+
         if (user) {
-          // If user is authenticated, try to get cart from Firebase
+          let firebaseCart = [];
+          let firebaseOk = false;
           try {
-            const cartRef = doc(db, 'userCarts', user.uid);
-            const cartDoc = await getDoc(cartRef);
-            
-            let firebaseCart = [];
-            if (cartDoc.exists() && cartDoc.data().items) {
+            const cartDoc = await getDoc(doc(db, 'userCarts', user.uid));
+            firebaseOk = true;
+            if (cartDoc.exists() && Array.isArray(cartDoc.data().items)) {
               firebaseCart = cartDoc.data().items;
             }
-
-            // Get current cart from localStorage
-            const localCart = getInitialCartState().items;
-
-            // Merge carts if we have items in both
-            if (localCart.length > 0 && firebaseCart.length > 0) {
-              const mergedCart = [...firebaseCart];
-              localCart.forEach(item => {
-                const existingItemIndex = mergedCart.findIndex(
-                  existingItem => existingItem.id === item.id
-                );
-                
-                if (existingItemIndex >= 0) {
-                  // Update quantity if item exists
-                  mergedCart[existingItemIndex].quantity += item.quantity;
-                } else {
-                  // Add new item if it doesn't exist
-                  mergedCart.push(item);
-                }
-              });
-              setCart(mergedCart);
-              await saveCart(mergedCart, user.uid);
-            } else if (localCart.length > 0) {
-              // If only local cart has items, use that
-              setCart(localCart);
-              await saveCart(localCart, user.uid);
-            } else if (firebaseCart.length > 0) {
-              // If only Firebase cart has items, use that
-              setCart(firebaseCart);
-              localStorage.setItem('cart', JSON.stringify(firebaseCart));
-            }
           } catch (error) {
-            // If Firebase fails, fallback to localStorage
             console.log('Firebase cart sync failed, using localStorage:', error.message);
-            const localCart = getInitialCartState().items;
-            setCart(localCart);
           }
-        } else {
-          // If not authenticated, use localStorage
-          const localCart = getInitialCartState().items;
-          setCart(localCart);
+
+          let next = firebaseOk && firebaseCart.length ? firebaseCart : localCart;
+          if (firebaseOk && owner !== user.uid) {
+            next = mergeLines(firebaseCart, localCart, 'sum');
+            next = mergeLines(next, current, 'max');
+          } else if (firebaseOk) {
+            next = mergeLines(next, current, 'max');
+          }
+
+          if (!cancelled) {
+            lastSavedRef.current = JSON.stringify(next);
+            setCart(next);
+          }
+          if (firebaseOk) {
+            await saveCart(next, user.uid);
+          }
+        } else if (!cancelled) {
+          const next = current.length ? current : localCart;
+          lastSavedRef.current = JSON.stringify(next);
+          setCart(next);
         }
       } catch (error) {
         console.error('Error loading cart:', error);
-        // Fallback to localStorage
-        const localCart = getInitialCartState().items;
-        setCart(localCart);
+        if (!cancelled) setCart(readLocalCart());
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          hydratedRef.current = true;
+          setLoading(false);
+        }
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
-  // Update totals whenever cart changes
   useEffect(() => {
-    const items = cart.reduce((total, item) => total + item.quantity, 0);
-    const price = cart.reduce((total, item) => total + (item.price * item.quantity), 0);
+    const items = cart.reduce((total, item) => total + lineQuantity(item), 0);
+    const price = cart.reduce((total, item) => total + (Number(item.price) || 0) * lineQuantity(item), 0);
     setTotalItems(items);
     setTotalPrice(price);
 
-    // Save cart whenever it changes
-    const user = auth.currentUser;
-    saveCart(cart, user?.uid);
+    if (!hydratedRef.current) return;
+    const serialized = JSON.stringify(cart);
+    if (serialized === lastSavedRef.current) return;
+    lastSavedRef.current = serialized;
+    saveCart(cart, auth.currentUser?.uid);
   }, [cart]);
 
   const addToCart = (item) => {
-    setCart(prevCart => {
-      const existingItem = prevCart.find(cartItem => cartItem.id === item.id);
+    const qty = lineQuantity(item);
+    const id = cartLineId(item);
+    setCart((prevCart) => {
+      const existingItem = prevCart.find((cartItem) => cartItem.id === id);
       if (existingItem) {
-        return prevCart.map(cartItem =>
-          cartItem.id === item.id
-            ? { ...cartItem, quantity: cartItem.quantity + 1 }
+        return prevCart.map((cartItem) =>
+          cartItem.id === id
+            ? { ...cartItem, ...item, id, quantity: lineQuantity(cartItem) + qty }
             : cartItem
         );
       }
-      return [...prevCart, { ...item, quantity: 1 }];
+      return [...prevCart, { ...item, id, quantity: qty }];
     });
   };
 
   const removeFromCart = (itemId) => {
-    setCart(prevCart => prevCart.filter(item => item.id !== itemId));
+    setCart((prevCart) => prevCart.filter((item) => item.id !== itemId));
   };
 
   const updateQuantity = (itemId, quantity) => {
@@ -159,10 +172,8 @@ export const CartProvider = ({ children }) => {
       removeFromCart(itemId);
       return;
     }
-    setCart(prevCart =>
-      prevCart.map(item =>
-        item.id === itemId ? { ...item, quantity } : item
-      )
+    setCart((prevCart) =>
+      prevCart.map((item) => (item.id === itemId ? { ...item, quantity } : item))
     );
   };
 
@@ -171,12 +182,14 @@ export const CartProvider = ({ children }) => {
     localStorage.removeItem('cart');
     const user = auth.currentUser;
     if (user) {
+      localStorage.setItem(CART_OWNER_KEY, user.uid);
       try {
-        const cartRef = doc(db, 'userCarts', user.uid);
-        await setDoc(cartRef, { items: [] }, { merge: true });
+        await setDoc(doc(db, 'userCarts', user.uid), { items: [] }, { merge: true });
       } catch (error) {
         console.error('Error clearing cart in Firebase:', error);
       }
+    } else {
+      localStorage.setItem(CART_OWNER_KEY, 'guest');
     }
   };
 
@@ -189,16 +202,8 @@ export const CartProvider = ({ children }) => {
     updateQuantity,
     clearCart,
     loading,
-    setCart
+    setCart,
   };
 
-  if (loading) {
-    return null; // Or a loading spinner if you prefer
-  }
-
-  return (
-    <CartContext.Provider value={value}>
-      {children}
-    </CartContext.Provider>
-  );
-}; 
+  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+};

@@ -175,15 +175,10 @@ service cloud.firestore {
     match /orders/{orderId} {
       // Guest and signed-in checkout can create.
       allow create: if validOrderWrite();
-      // Staff full access; users can read/update their own documents only.
+      // Staff full access. Customers can read their own orders. They cannot rewrite status or totals.
+      // Enquiry email status is written by the API with the Admin SDK.
       allow read: if isStaff() || (signedIn() && resource.data.get('userId', '') == request.auth.uid);
-      allow update: if isStaff() || (
-        signedIn() &&
-        resource.data.get('userId', '') == request.auth.uid &&
-        request.resource.data.get('userId', '') == request.auth.uid &&
-        validOrderWrite()
-      );
-      allow delete: if isStaff();
+      allow update, delete: if isStaff();
     }
 
     match /invoices/{invoiceId} {
@@ -245,14 +240,14 @@ service cloud.firestore {
 
       match /Orders/{orderId} {
         allow read: if self(uid) || isStaff();
-        allow create, update: if self(uid) || isStaff();
-        allow delete: if isStaff();
+        allow create: if self(uid) || isStaff();
+        allow update, delete: if isStaff();
       }
 
       match /Invoices/{invoiceId} {
         allow read: if self(uid) || isStaff();
-        allow create, update: if self(uid) || isStaff();
-        allow delete: if isStaff();
+        allow create: if self(uid) || isStaff();
+        allow update, delete: if isStaff();
       }
 
       // Legacy cart path: /users/{uid}/cart/items

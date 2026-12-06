@@ -89,6 +89,17 @@ export async function handleApiRoute(
       return jsonError('Method not allowed', 405, request, env);
     }
 
+    const staffOnly =
+      path === 'send-order-confirmation' ||
+      path === 'send-enquiry-reply' ||
+      path === 'send-marketing-email' ||
+      path === 'test-email' ||
+      path === 'test-marketing-email';
+    if (staffOnly) {
+      const uid = await requireStaffUid(request, env);
+      if (uid instanceof Response) return uid;
+    }
+
     if (path === 'send-order-confirmation') {
       return sendOrderConfirmation(request, env);
     }
@@ -388,6 +399,27 @@ async function sendMarketingEmail(request: Request, env: CfEnv): Promise<Respons
   }
 }
 
+const ORDER_ID_RE = /^ORD-[A-Za-z0-9-]+$/;
+
+async function markOrderEnquiryEmail(env: CfEnv, orderIdRaw: unknown, status: 'sent' | 'failed') {
+  const orderId = String(orderIdRaw || '').trim();
+  if (!ORDER_ID_RE.test(orderId)) return;
+  const now = new Date();
+  const fields =
+    status === 'sent'
+      ? { enquiryEmailStatus: 'sent', enquiryEmailSentAt: now }
+      : { enquiryEmailStatus: 'failed', enquiryEmailFailedAt: now };
+  const fieldPaths =
+    status === 'sent'
+      ? ['enquiryEmailStatus', 'enquiryEmailSentAt']
+      : ['enquiryEmailStatus', 'enquiryEmailFailedAt'];
+  try {
+    await fsPatchDocument(env, `orders/${orderId}`, fields, fieldPaths);
+  } catch (e) {
+    console.error('[order-enquiry] status patch failed', e);
+  }
+}
+
 async function sendOrderEnquiry(request: Request, env: CfEnv): Promise<Response> {
   const body = (await request.json()) as Record<string, unknown>;
   const shopSubject = String(body.shopSubject || '');
@@ -397,6 +429,9 @@ async function sendOrderEnquiry(request: Request, env: CfEnv): Promise<Response>
   const customerHtml = String(body.customerHtml || '');
 
   if (!shopHtml) return jsonError('Missing shop email body', 400, request, env);
+  if (shopHtml.length > 400000 || customerHtml.length > 400000) {
+    return jsonError('Email body is too large', 400, request, env);
+  }
   const ordersInbox = env.ZOHO_ORDERS_USER?.trim();
   if (!ordersInbox) return jsonError('ZOHO_ORDERS_USER is not configured', 500, request, env);
 
@@ -453,9 +488,11 @@ async function sendOrderEnquiry(request: Request, env: CfEnv): Promise<Response>
         meta: {},
       });
     }
+    await markOrderEnquiryEmail(env, body.orderId, 'sent');
     return json({ success: true }, 200, request, env);
   } catch (e) {
     const errMsg = e instanceof Error ? e.message : String(e);
+    await markOrderEnquiryEmail(env, body.orderId, 'failed');
     logEmailOutboxSafe(env, {
       ...outboxClient(body),
       channel: 'orders',

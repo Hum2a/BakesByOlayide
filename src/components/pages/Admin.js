@@ -1,7 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../../firebase/firebase';
-import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, getCountFromServer, query, where } from 'firebase/firestore';
 import { FaUsers, FaShoppingCart, FaBirthdayCake, FaChartLine, FaCog, FaSignOutAlt, FaHome, FaPalette, FaEnvelope, FaTag, FaComments, FaBullhorn, FaCalendarAlt, FaCode, FaPaperPlane } from 'react-icons/fa';
 import CakeManagement from '../widgets/admin/CakeManagement';
 import CakeDesigner from '../widgets/admin/CakeDesigner';
@@ -26,69 +26,75 @@ const Admin = () => {
   const navigate = useNavigate();
   const appVersion = packageMetadata.version || 'unknown';
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [users, setUsers] = useState([]);
-  const [orders, setOrders] = useState([]);
   const [cakes, setCakes] = useState([]);
+  const [stats, setStats] = useState({ users: 0, activeUsers: 0, orders: 0, cakes: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const loadStats = async () => {
+    const [usersCount, activeCount, ordersCount, cakesCount] = await Promise.all([
+      getCountFromServer(collection(db, 'users')),
+      getCountFromServer(query(collection(db, 'users'), where('isActive', '==', true))),
+      getCountFromServer(collection(db, 'orders')),
+      getCountFromServer(collection(db, 'cakes')),
+    ]);
+    setStats({
+      users: usersCount.data().count,
+      activeUsers: activeCount.data().count,
+      orders: ordersCount.data().count,
+      cakes: cakesCount.data().count,
+    });
+  };
+
+  const loadCakes = async () => {
+    const cakesSnapshot = await getDocs(collection(db, 'cakes'));
+    setCakes(cakesSnapshot.docs.map((cakeDoc) => ({ id: cakeDoc.id, ...cakeDoc.data() })));
+  };
+
   useEffect(() => {
-    const checkAdminStatus = async () => {
+    let cancelled = false;
+    const unsubscribe = auth.onAuthStateChanged(async (user) => {
+      if (cancelled) return;
       try {
-        const user = auth.currentUser;
         if (!user) {
           navigate('/');
           return;
         }
 
         const userDoc = await getDoc(doc(db, 'users', user.uid));
-        if (!userDoc.exists()) {
+        if (!userDoc.exists() || !hasStaffAccess(userDoc.data())) {
           navigate('/');
           return;
         }
 
-        const userData = userDoc.data();
-        if (!hasStaffAccess(userData)) {
-          navigate('/');
-          return;
+        await loadStats();
+        if (!cancelled) setLoading(false);
+      } catch (statusError) {
+        console.error('Error checking admin status:', statusError);
+        if (!cancelled) {
+          setError('Failed to verify admin status');
+          setLoading(false);
         }
-
-        await fetchDashboardData();
-      } catch (error) {
-        console.error('Error checking admin status:', error);
-        setError('Failed to verify admin status');
-        navigate('/');
       }
-    };
+    });
 
-    checkAdminStatus();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [navigate]);
 
-  const fetchDashboardData = async () => {
-    try {
-      setLoading(true);
-      // Fetch users
-      const usersSnapshot = await getDocs(collection(db, 'users'));
-      const usersData = usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      setUsers(usersData);
-
-      // Fetch orders
-      const ordersSnapshot = await getDocs(collection(db, 'orders'));
-      const ordersData = ordersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      setOrders(ordersData);
-
-      // Fetch cakes
-      const cakesSnapshot = await getDocs(collection(db, 'cakes'));
-      const cakesData = cakesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      setCakes(cakesData);
-
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-      setError('Failed to load dashboard data');
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (activeTab !== 'cakes') return undefined;
+    let cancelled = false;
+    loadCakes().catch((cakesError) => {
+      console.error('Error fetching cakes:', cakesError);
+      if (!cancelled) setError('Failed to load cakes');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   const handleSignOut = async () => {
     try {
@@ -235,19 +241,19 @@ const Admin = () => {
             <div className="stats-grid">
               <div className="stat-card">
                 <h3>Total Users</h3>
-                <p>{users.length}</p>
+                <p>{stats.users}</p>
               </div>
               <div className="stat-card">
                 <h3>Total Orders</h3>
-                <p>{orders.length}</p>
+                <p>{stats.orders}</p>
               </div>
               <div className="stat-card">
                 <h3>Total Cakes</h3>
-                <p>{cakes.length}</p>
+                <p>{stats.cakes}</p>
               </div>
               <div className="stat-card">
                 <h3>Active Users</h3>
-                <p>{users.filter(user => user.isActive).length}</p>
+                <p>{stats.activeUsers}</p>
               </div>
             </div>
           </div>
@@ -258,7 +264,13 @@ const Admin = () => {
         {activeTab === 'orders' && <OrderManagement />}
 
         {activeTab === 'cakes' && (
-          <CakeManagement cakes={cakes} onUpdate={fetchDashboardData} />
+          <CakeManagement
+            cakes={cakes}
+            onUpdate={() => {
+              loadCakes().catch((cakesError) => console.error(cakesError));
+              loadStats().catch((statsError) => console.error(statsError));
+            }}
+          />
         )}
 
         {activeTab === 'enquiries' && <Enquiries />}

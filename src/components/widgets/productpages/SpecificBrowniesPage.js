@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { db, auth } from '../../../firebase/firebase';
 import { doc, getDoc, collection, query, getDocs, orderBy } from 'firebase/firestore';
+import { fetchRelatedCakes } from '../../../utils/relatedCakes';
 import { useCart } from '../../../context/CartContext';
 import Header from '../../common/Header';
 import Footer from '../../common/Footer';
@@ -97,12 +98,7 @@ const SpecificBrowniesPage = () => {
             setAddOns(brownieData.addOns);
           }
         }
-        // Fetch all brownies for related products
-        const cakesCol = collection(db, 'cakes');
-        const cakesQuery = query(cakesCol);
-        const cakesSnap = await getDocs(cakesQuery);
-        // Filter for brownies category
-        setAllBrownies(cakesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(cake => Array.isArray(cake.categories) && cake.categories.includes('Brownies')));
+        setAllBrownies(await fetchRelatedCakes('Brownies', id, 6));
       } catch (err) {
         setBrownie(null);
       } finally {

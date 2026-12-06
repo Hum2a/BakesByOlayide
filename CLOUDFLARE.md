@@ -37,6 +37,15 @@ Deployment is **Cloudflare Pages only** (static `build/` + `functions/`). Local 
 - **UI + API together:** `npm run dev` (Express + CRA).
 - **Simulate Pages + Functions:** `npm run pages:dev` (runs `build:pages` then Wrangler serves `build/` + `functions/`). For local secrets, copy `.dev.vars.example` to `.dev.vars` in the repo root.
 
+## Staging
+
+Staging is a separate Pages project, **`bakesbyolayide-staging`**, on the same Cloudflare account as production (`bakesbyolayide`). It does not replace the live site.
+
+- URL: `https://bakesbyolayide-staging.pages.dev`
+- Deploy: `npm run pages:deploy:staging` (requires `CLOUDFLARE_ACCOUNT_ID` for the bakery account, and `wrangler login`)
+- Secrets were copied from the local `.dev.vars` into that project’s production environment (18 keys). The storefront build still uses the Firebase web config in `.env` / `.env.local`, so staging reads and writes the **live** Firestore project until a separate Firebase project is introduced.
+- Cloudflare Access is not on this hostname yet. The Wrangler login can deploy Pages, and the dashboard session on this account cannot open Zero Trust → Access controls. An account admin needs to add a self-hosted Access application for `bakesbyolayide-staging.pages.dev` (One-time PIN, allow only the owner’s email) before the first deployment is treated as private.
+
 ## Deploy
 
 1. Create a [Cloudflare Pages](https://pages.cloudflare.com/) project (connect Git or upload).

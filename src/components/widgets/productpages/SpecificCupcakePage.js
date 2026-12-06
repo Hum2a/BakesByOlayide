@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { db, auth } from '../../../firebase/firebase';
 import { doc, getDoc, collection, query, getDocs, orderBy } from 'firebase/firestore';
+import { fetchRelatedCakes } from '../../../utils/relatedCakes';
 import { useCart } from '../../../context/CartContext';
 import Header from '../../common/Header';
 import Footer from '../../common/Footer';
@@ -101,11 +102,8 @@ const SpecificCupcakePage = () => {
             setAddOns(cupcakeData.addOns);
           }
         }
-        // Fetch all cupcakes for related products
-        const cakesCol = collection(db, 'cakes');
-        const cakesQuery = query(cakesCol);
-        const cakesSnap = await getDocs(cakesQuery);
-        setAllCupcakes(cakesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        const category = (cupcakeSnap.exists() && cupcakeSnap.data().categories && cupcakeSnap.data().categories[0]) || 'Cupcakes';
+        setAllCupcakes(await fetchRelatedCakes(category, id, 6));
       } catch (err) {
         setCupcake(null);
       } finally {

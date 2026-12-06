@@ -21,7 +21,8 @@ import {
 import { signOut, deleteUser } from 'firebase/auth';
 import { auth, db } from '../../firebase/firebase';
 import { doc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { collection, query, getDocs, orderBy, where } from 'firebase/firestore';
+import { collection, collectionGroup, query, getDocs, orderBy, where } from 'firebase/firestore';
+import { formatCalendarDate } from '../../utils/calendarDate';
 import Header from '../common/Header';
 import Footer from '../common/Footer';
 import PageTitle from '../common/PageTitle';
@@ -167,21 +168,17 @@ const AccountPage = () => {
       return;
     }
     try {
+      const reviewsQuery = query(
+        collectionGroup(db, 'reviews'),
+        where('userId', '==', auth.currentUser.uid)
+      );
+      const reviewsSnapshot = await getDocs(reviewsQuery);
       const reviewedSet = new Set();
-      for (const order of ordersList) {
-        for (const item of order.items || []) {
-          if (!item.id) continue;
-          const reviewsQuery = query(
-            collection(db, 'cakes', item.id, 'reviews'),
-            where('userId', '==', auth.currentUser.uid),
-            where('orderId', '==', order.id)
-          );
-          const reviewsSnapshot = await getDocs(reviewsQuery);
-          if (!reviewsSnapshot.empty) {
-            reviewedSet.add(`${order.id}-${item.id}`);
-          }
-        }
-      }
+      reviewsSnapshot.docs.forEach((reviewDoc) => {
+        const data = reviewDoc.data();
+        const cakeId = reviewDoc.ref.parent.parent?.id;
+        if (data.orderId && cakeId) reviewedSet.add(`${data.orderId}-${cakeId}`);
+      });
       setReviewedItems(reviewedSet);
     } catch (e) {
       console.error(e);
@@ -661,18 +658,14 @@ const AccountPage = () => {
                     {orders.map((order) => {
                       const st = getCustomerOrderStatusPresentation(order.status);
                       const fd = formatOrderTimestamp(order.createdAt);
-                      let pickupDateLabel = '';
-                      if (order.pickupDate) {
-                        const pd = new Date(order.pickupDate);
-                        pickupDateLabel = Number.isNaN(pd.getTime())
-                          ? String(order.pickupDate)
-                          : pd.toLocaleDateString('en-GB', {
-                              weekday: 'short',
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            });
-                      }
+                      const pickupDateLabel = order.pickupDate
+                        ? formatCalendarDate(order.pickupDate, {
+                            weekday: 'short',
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : '';
                       const showReview = canWriteReviewForOrder(order.status);
                       return (
                         <article key={order.id} className="account-order-card">

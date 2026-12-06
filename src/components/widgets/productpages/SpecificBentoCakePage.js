@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { db, auth } from '../../../firebase/firebase';
 import { doc, getDoc, collection, query, getDocs, orderBy } from 'firebase/firestore';
+import { fetchRelatedCakes } from '../../../utils/relatedCakes';
 import { useCart } from '../../../context/CartContext';
 import Header from '../../common/Header';
 import Footer from '../../common/Footer';
@@ -95,11 +96,8 @@ const SpecificBentoCakePage = () => {
             setAddOns(bentoData.addOns);
           }
         }
-        // Fetch all bentos for related products
-        const bentosCol = collection(db, 'cakes');
-        const bentosQuery = query(bentosCol);
-        const bentosSnap = await getDocs(bentosQuery);
-        setAllBentos(bentosSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        const category = (bentoSnap.exists() && bentoSnap.data().categories && bentoSnap.data().categories[0]) || 'Bento Cake with Cupcakes';
+        setAllBentos(await fetchRelatedCakes(category, id, 6));
       } catch (err) {
         setBento(null);
       } finally {

@@ -1,5 +1,5 @@
 // --- React & Router ---
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 
 // --- General Pages ---
@@ -42,8 +42,8 @@ import AccountPage from '../components/pages/AccountPage';
 // --- Modals ---
 import CartModal from '../components/modals/CartModal';
 
-// --- Admin ---
-import Admin from '../components/pages/Admin';
+// --- Admin (kept out of the storefront bundle) ---
+const Admin = lazy(() => import('../components/pages/Admin'));
 
 const AppRouter = () => {
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -91,7 +91,14 @@ const AppRouter = () => {
           <Route path="/account" element={<AccountPage />} />
 
           {/* --- Admin --- */}
-          <Route path="/admin" element={<Admin />} />
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback={<div className="admin-loading">Loading dashboard...</div>}>
+                <Admin />
+              </Suspense>
+            }
+          />
         </Routes>
 
         {isCartOpen && (

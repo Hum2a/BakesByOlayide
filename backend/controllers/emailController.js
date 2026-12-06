@@ -204,6 +204,22 @@ async function sendMarketingEmail(req, res) {
  * New basket enquiry: notify orders inbox (Zoho) and optionally acknowledge the customer.
  * replyTo is set to the customer so staff can reply from their mail client.
  */
+const ORDER_ID_RE = /^ORD-[A-Za-z0-9-]+$/;
+
+async function markOrderEnquiryEmail(orderIdRaw, status) {
+  const orderId = String(orderIdRaw || '').trim();
+  if (!ORDER_ID_RE.test(orderId)) return;
+  const patch =
+    status === 'sent'
+      ? { enquiryEmailStatus: 'sent', enquiryEmailSentAt: new Date() }
+      : { enquiryEmailStatus: 'failed', enquiryEmailFailedAt: new Date() };
+  try {
+    await firestore.collection('orders').doc(orderId).set(patch, { merge: true });
+  } catch (e) {
+    console.error('[order-enquiry] status patch failed', e);
+  }
+}
+
 async function sendOrderEnquiry(req, res) {
   const {
     shopSubject,
@@ -211,10 +227,14 @@ async function sendOrderEnquiry(req, res) {
     customerEmail,
     customerSubject,
     customerHtml,
+    orderId,
   } = req.body;
 
   if (!shopHtml || typeof shopHtml !== 'string') {
     return res.status(400).json({ error: 'Missing shop email body' });
+  }
+  if (shopHtml.length > 400000 || (typeof customerHtml === 'string' && customerHtml.length > 400000)) {
+    return res.status(400).json({ error: 'Email body is too large' });
   }
 
   const ordersInbox = process.env.ZOHO_ORDERS_USER;
@@ -282,9 +302,11 @@ async function sendOrderEnquiry(req, res) {
       });
     }
 
+    await markOrderEnquiryEmail(orderId, 'sent');
     res.json({ success: true });
   } catch (e) {
     const errMsg = smtpFailureMessage(e);
+    await markOrderEnquiryEmail(orderId, 'failed');
     await logEmailOutboxSafe({
       ...outboxClient(req),
       channel: 'orders',

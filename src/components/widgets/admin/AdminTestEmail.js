@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase/firebase';
 import { apiUrl } from '../../../config/environment';
+import { staffAuthorizationHeader } from '../../../utils/staffApiAuth';
 import {
   appendUncertaintyToFailureMessage,
   readEmailApiBody,
@@ -140,10 +141,11 @@ const AdminTestEmail = () => {
     setStatus('Sending…');
 
     try {
+      const authHeaders = await staffAuthorizationHeader();
       if (presetId === 'simple_orders') {
         const res = await fetch(apiUrl('/api/test-email'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({ to: to.trim(), clientSource: 'admin_test_email' }),
         });
         const data = await readEmailApiBody(res);
@@ -161,6 +163,7 @@ const AdminTestEmail = () => {
         if (cc.trim()) formData.append('cc', cc.trim());
         const res = await fetch(apiUrl('/api/send-order-confirmation'), {
           method: 'POST',
+          headers: authHeaders,
           body: formData,
         });
         const data = await readEmailApiBody(res);
@@ -176,7 +179,7 @@ const AdminTestEmail = () => {
       if (presetId === 'enquiry_reply') {
         const res = await fetch(apiUrl('/api/send-enquiry-reply'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({
             to: to.trim(),
             subject,
@@ -219,7 +222,7 @@ const AdminTestEmail = () => {
       if (presetId === 'marketing_style') {
         const res = await fetch(apiUrl('/api/test-marketing-email'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({
             to: to.trim(),
             subject,
@@ -238,7 +241,7 @@ const AdminTestEmail = () => {
       if (presetId === 'marketing_broadcast') {
         const res = await fetch(apiUrl('/api/send-marketing-email'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({
             subject,
             html,

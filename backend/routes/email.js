@@ -22,14 +22,14 @@ const {
 const { resendOutboxEmail } = require('../controllers/outboxController');
 const { requireStaffAuth } = require('../middleware/requireStaffAuth');
 
-router.post('/send-order-confirmation', upload.array('attachments'), sendOrderConfirmation);
-router.post('/send-enquiry-reply', sendEnquiryReply);
-router.post('/send-marketing-email', sendMarketingEmail);
+router.post('/send-order-confirmation', requireStaffAuth, upload.array('attachments'), sendOrderConfirmation);
+router.post('/send-enquiry-reply', requireStaffAuth, sendEnquiryReply);
+router.post('/send-marketing-email', requireStaffAuth, sendMarketingEmail);
 router.post('/send-order-enquiry', sendOrderEnquiry);
 router.post('/notify-contact-enquiry', notifyContactEnquiry);
 router.post('/notify-new-review', notifyNewReview);
-router.post('/test-email', sendTestEmail);
-router.post('/test-marketing-email', sendMarketingTestEmail);
+router.post('/test-email', requireStaffAuth, sendTestEmail);
+router.post('/test-marketing-email', requireStaffAuth, sendMarketingTestEmail);
 router.post('/resend-outbox-email', requireStaffAuth, resendOutboxEmail);
 
 module.exports = router; 
