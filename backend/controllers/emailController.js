@@ -9,6 +9,7 @@ const {
 } = require('../utils/emailNotifyBcc');
 const { logEmailOutboxSafe } = require('../utils/emailOutboxLog');
 const { smtpFailureMessage } = require('../utils/smtpFailureMessage');
+const { isSafeOrderId } = require('../../src/utils/orderEnquiryId');
 
 function bccSummary(bcc) {
   if (!bcc) return null;
@@ -204,11 +205,9 @@ async function sendMarketingEmail(req, res) {
  * New basket enquiry: notify orders inbox (Zoho) and optionally acknowledge the customer.
  * replyTo is set to the customer so staff can reply from their mail client.
  */
-const ORDER_ID_RE = /^ORD-[A-Za-z0-9-]+$/;
-
 async function markOrderEnquiryEmail(orderIdRaw, status) {
   const orderId = String(orderIdRaw || '').trim();
-  if (!ORDER_ID_RE.test(orderId)) return;
+  if (!isSafeOrderId(orderId)) return;
   const patch =
     status === 'sent'
       ? { enquiryEmailStatus: 'sent', enquiryEmailSentAt: new Date() }

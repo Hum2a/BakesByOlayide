@@ -11,6 +11,7 @@ import {
 } from './notifyBcc';
 import { logEmailOutboxSafe, type OutboxPayload } from './outboxLog';
 import { requireStaffUid } from './staffAuth';
+import { isSafeOrderId } from './orderEnquiryId';
 import { sendZeptoMail, type ZeptoAttachment } from './zeptomail';
 import { ccListForResend } from './outboxResend';
 
@@ -399,11 +400,9 @@ async function sendMarketingEmail(request: Request, env: CfEnv): Promise<Respons
   }
 }
 
-const ORDER_ID_RE = /^ORD-[A-Za-z0-9-]+$/;
-
 async function markOrderEnquiryEmail(env: CfEnv, orderIdRaw: unknown, status: 'sent' | 'failed') {
   const orderId = String(orderIdRaw || '').trim();
-  if (!ORDER_ID_RE.test(orderId)) return;
+  if (!isSafeOrderId(orderId)) return;
   const now = new Date();
   const fields =
     status === 'sent'
